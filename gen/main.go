@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // All copy lives here.
@@ -34,7 +35,7 @@ const (
 inference, event-driven pipelines on Redis Streams,
 and parsers that make sense of messy scientific PDFs.
 All of it in production, for public research platforms.`
-	chip      = "fig. 0 · 365 days"
+	chip      = "fig. 0"
 	caption   = "← one mark a day, %s at the centre, today at the rim"
 	legend    = "a sticker marks a day with %d+ contributions"
 	busiest   = "busiest day"
@@ -419,15 +420,54 @@ func render(d data, p palette, css string) []byte {
 	f(`<g class="late"><circle cx="%s" cy="%s" r="3.4" fill="%s"/><circle cx="%[1]s" cy="%[2]s" r="8" fill="none" stroke="%[3]s" stroke-width="2"/>`, n(t.x), n(t.y), p.rose)
 	text(t.x+14, t.y+4, "m", 11.5, p.ink, "", today)
 	if max > 0 {
+		// A dashed ring on the busiest mark and a leader to a label in a bottom
+		// corner. The leader leaves the spiral radially, then runs along the
+		// empty canvas margin, clear of the chip and of today.
 		q := P[busy]
 		o := h(max)
-		f(`<circle cx="%s" cy="%s" r="9" fill="none" stroke="%s" stroke-width="1.2" stroke-dasharray="2.5 2.5"/>`, n(q.x+q.ux*o), n(q.y+q.uy*o), p.ink)
-		f(`<circle cx="40" cy="400" r="5" fill="none" stroke="%s" stroke-width="1.2" stroke-dasharray="2.5 2.5"/>`, p.ink)
-		text(50, 404, "m", 11, p.ink2, "", busiest)
-		text(50, 419, "m", 11, p.ink2, "", esc.Replace(fmt.Sprintf(busiestOn, commas(max), d.start.AddDate(0, 0, busy).Format("2 Jan"))))
+		bx, by := q.x+q.ux*o, q.y+q.uy*o
+		on := fmt.Sprintf(busiestOn, commas(max), d.start.AddDate(0, 0, busy).Format("2 Jan"))
+		w := 6.6 * float64(utf8.RuneCountInString(on)) // JetBrains Mono at 11px
+		if w < 6.6*float64(len(busiest)) {
+			w = 6.6 * float64(len(busiest))
+		}
+		ex, ey := cx+(bx-cx)*170/math.Hypot(bx-cx, by-cy), cy+(by-cy)*170/math.Hypot(bx-cx, by-cy)
+		right := bx >= cx || ey < 100 // the top band routes over the spiral to the right margin
+		lx, anchor, edge, margin := 30.0, "", 30+w+6, 28.0
+		if right {
+			lx, anchor, edge, margin = 370, ` text-anchor="end"`, 370-w-6, 372
+		}
+		pts := [][2]float64{{bx + q.ux*9, by + q.uy*9}, {ex, ey}}
+		switch {
+		case ey < 100:
+			ux := ex
+			if ux > t.x-14 && ux < t.x+58 { // step past the today label
+				ux = t.x + 62
+			}
+			pts = append(pts, [2]float64{ux, 59}, [2]float64{margin, 59}, [2]float64{margin, 390})
+		case ey >= 390:
+			pts = append(pts, [2]float64{edge, ey}) // already level with the label: stop beside it
+		default:
+			pts = append(pts, [2]float64{margin, ey}, [2]float64{margin, 390})
+		}
+		var line strings.Builder
+		for _, pt := range pts {
+			line.WriteString(n(pt[0]) + "," + n(pt[1]) + " ")
+		}
+		ax, ay := pts[0][0], pts[0][1] // arrowhead on the ring, pointing at the mark
+		hx, hy := ax+(-q.ux*0.87-q.uy*0.5)*5, ay+(-q.uy*0.87+q.ux*0.5)*5
+		kx, ky := ax+(-q.ux*0.87+q.uy*0.5)*5, ay+(-q.uy*0.87-q.ux*0.5)*5
+		f(`<g fill="none" stroke="%s" stroke-width="1.2">`, p.ink)
+		if busy != N-1 { // today already wears a ring
+			f(`<circle cx="%s" cy="%s" r="9" stroke-dasharray="2.5 2.5"/>`, n(bx), n(by))
+		}
+		f(`<polyline points="%s" stroke-dasharray="3 3"/><path d="M%s %sL%s %sL%s %s" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+			strings.TrimSpace(line.String()), n(hx), n(hy), n(ax), n(ay), n(kx), n(ky))
+		text(lx, 404, "m", 11, p.ink2, anchor, busiest)
+		text(lx, 419, "m", 11, p.ink2, anchor, esc.Replace(on))
 	}
 	f(`</g><circle class="rip" cx="%s" cy="%s" r="8" fill="none" stroke="%s" stroke-width="1.5"/>`, n(t.x), n(t.y), p.rose)
-	f(`<rect x="30" y="64" width="128" height="24" rx="4" fill="%s" stroke="%s" stroke-width="2"/>`, p.panel, p.line)
+	f(`<rect x="30" y="64" width="58" height="24" rx="4" fill="%s" stroke="%s" stroke-width="2"/>`, p.panel, p.line)
 	text(39, 80, "m", 11, p.ink2, "", esc.Replace(chip))
 
 	// Right column.
